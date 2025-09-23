@@ -106,6 +106,32 @@ class PolarJsonParser:
                             "heart_rate": point.get("heartRate"),
                         }
                     )
+            elif "recordedRoute" in samples:
+                # Alternative GPS data format - get GPS points
+                track_points = samples["recordedRoute"]
+
+                # Get heart rate data separately and create lookup
+                heart_rate_data = samples.get("heartRate", [])
+                hr_dict = {}
+                for hr_point in heart_rate_data:
+                    timestamp = hr_point.get("dateTime")
+                    if timestamp:
+                        hr_dict[timestamp] = hr_point.get("value")
+
+                for point in track_points:
+                    timestamp = point.get("dateTime")
+                    heart_rate = hr_dict.get(timestamp) if timestamp else None
+
+                    gps_track.append(
+                        {
+                            "timestamp": timestamp,
+                            "latitude": point.get("latitude"),
+                            "longitude": point.get("longitude"),
+                            "altitude": point.get("altitude"),
+                            "speed": None,  # Not available in recordedRoute
+                            "heart_rate": heart_rate,
+                        }
+                    )
 
         return gps_track
 

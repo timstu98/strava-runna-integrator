@@ -66,6 +66,18 @@ class TCXGenerator:
             calories = ET.SubElement(lap, "Calories")
             calories.text = str(self._estimate_calories(activity_data))
 
+            # Add average heart rate if available (must come before Intensity)
+            if activity_data.get("avg_heart_rate", 0) > 0:
+                avg_hr = ET.SubElement(lap, "AverageHeartRateBpm")
+                avg_hr_value = ET.SubElement(avg_hr, "Value")
+                avg_hr_value.text = str(activity_data["avg_heart_rate"])
+
+            # Add maximum heart rate if available (must come before Intensity)
+            if activity_data.get("max_heart_rate", 0) > 0:
+                max_hr = ET.SubElement(lap, "MaximumHeartRateBpm")
+                max_hr_value = ET.SubElement(max_hr, "Value")
+                max_hr_value.text = str(activity_data["max_heart_rate"])
+
             # Add intensity
             intensity = ET.SubElement(lap, "Intensity")
             intensity.text = "Active"
@@ -87,18 +99,6 @@ class TCXGenerator:
                 track_point = self._create_simple_track_point(activity_data)
                 track.append(track_point)
 
-            # Add average heart rate if available
-            if activity_data.get("avg_heart_rate", 0) > 0:
-                avg_hr = ET.SubElement(lap, "AverageHeartRateBpm")
-                avg_hr_value = ET.SubElement(avg_hr, "Value")
-                avg_hr_value.text = str(activity_data["avg_heart_rate"])
-
-            # Add maximum heart rate if available
-            if activity_data.get("max_heart_rate", 0) > 0:
-                max_hr = ET.SubElement(lap, "MaximumHeartRateBpm")
-                max_hr_value = ET.SubElement(max_hr, "Value")
-                max_hr_value.text = str(activity_data["max_heart_rate"])
-
             # Add creator info
             creator = ET.SubElement(activity, "Creator")
             creator.set("xsi:type", "Device_t")
@@ -109,7 +109,10 @@ class TCXGenerator:
             product_id = ET.SubElement(creator, "ProductID")
             product_id.text = "0"
             version = ET.SubElement(creator, "Version")
-            version.text = "1.0"
+            version_major = ET.SubElement(version, "VersionMajor")
+            version_major.text = "1"
+            version_minor = ET.SubElement(version, "VersionMinor")
+            version_minor.text = "0"
 
             # Create the tree and write to file
             tree = ET.ElementTree(root)
@@ -157,9 +160,17 @@ class TCXGenerator:
         # Add time
         time_elem = ET.SubElement(track_point, "Time")
         if point.get("timestamp"):
-            # Convert timestamp to datetime
-            point_time = start_time + timedelta(seconds=point["timestamp"])
-            time_elem.text = point_time.isoformat()
+            # Parse timestamp string to datetime
+            try:
+                if isinstance(point["timestamp"], str):
+                    point_time = datetime.fromisoformat(point["timestamp"].replace("Z", "+00:00"))
+                else:
+                    # If it's a number, treat as seconds from start
+                    point_time = start_time + timedelta(seconds=float(point["timestamp"]))
+                time_elem.text = point_time.isoformat()
+            except (ValueError, TypeError):
+                # Fallback to start time if parsing fails
+                time_elem.text = start_time.isoformat()
         else:
             time_elem.text = start_time.isoformat()
 
@@ -177,10 +188,11 @@ class TCXGenerator:
                 altitude.text = str(point["altitude"])
 
         # Add heart rate if available
-        if point.get("heart_rate", 0) > 0:
+        heart_rate_value = point.get("heart_rate")
+        if heart_rate_value is not None and heart_rate_value > 0:
             heart_rate = ET.SubElement(track_point, "HeartRateBpm")
             value = ET.SubElement(heart_rate, "Value")
-            value.text = str(point["heart_rate"])
+            value.text = str(heart_rate_value)
 
         return track_point
 
