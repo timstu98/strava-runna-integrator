@@ -56,6 +56,11 @@ class PolarJsonParser:
             # Extract GPS data if available
             gps_track = self._extract_gps_track(data)
 
+            # Extract elevation and cadence data
+            ascent = exercise.get("ascent", 0)
+            descent = exercise.get("descent", 0)
+            cadence_info = exercise.get("cadence", {})
+
             return {
                 "date": start_time.date(),
                 "start_time": start_time,
@@ -67,6 +72,11 @@ class PolarJsonParser:
                 "max_heart_rate": max_hr,
                 "gps_track": gps_track,
                 "file_path": file_path,
+                # Elevation and cadence data
+                "ascent_meters": ascent,
+                "descent_meters": descent,
+                "avg_cadence": cadence_info.get("avg", 0),
+                "max_cadence": cadence_info.get("max", 0),
             }
 
         except Exception as e:
@@ -110,17 +120,32 @@ class PolarJsonParser:
                 # Alternative GPS data format - get GPS points
                 track_points = samples["recordedRoute"]
 
-                # Get heart rate data separately and create lookup
+                # Get heart rate and cadence data separately and create lookups
                 heart_rate_data = samples.get("heartRate", [])
+                cadence_data = samples.get("cadence", [])
+
                 hr_dict = {}
                 for hr_point in heart_rate_data:
                     timestamp = hr_point.get("dateTime")
                     if timestamp:
                         hr_dict[timestamp] = hr_point.get("value")
 
+                # Create cadence lookup with closest timestamp matching
+                cadence_dict = {}
+                for cadence_point in cadence_data:
+                    timestamp = cadence_point.get("dateTime")
+                    value = cadence_point.get("value")
+                    if timestamp and value is not None:
+                        cadence_dict[timestamp] = value
+
                 for point in track_points:
                     timestamp = point.get("dateTime")
                     heart_rate = hr_dict.get(timestamp) if timestamp else None
+
+                    # Find closest cadence value if exact timestamp not found
+                    cadence = cadence_dict.get(timestamp)
+                    if cadence is None and timestamp:
+                        cadence = self._find_closest_cadence(timestamp, cadence_dict)
 
                     gps_track.append(
                         {
@@ -130,10 +155,43 @@ class PolarJsonParser:
                             "altitude": point.get("altitude"),
                             "speed": None,  # Not available in recordedRoute
                             "heart_rate": heart_rate,
+                            "cadence": cadence,
                         }
                     )
 
         return gps_track
+
+    def _find_closest_cadence(
+        self, target_timestamp: str, cadence_dict: Dict[str, Any]
+    ) -> Optional[Any]:
+        """Find the closest cadence value for a given timestamp."""
+        from datetime import datetime
+
+        try:
+            target_dt = datetime.fromisoformat(target_timestamp.replace("Z", "+00:00"))
+
+            closest_timestamp = None
+            min_diff = float("inf")
+
+            for timestamp in cadence_dict.keys():
+                try:
+                    cadence_dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                    diff = abs((target_dt - cadence_dt).total_seconds())
+
+                    if diff < min_diff:
+                        min_diff = diff
+                        closest_timestamp = timestamp
+                except ValueError:
+                    continue
+
+            # Only return if within 5 seconds (reasonable tolerance)
+            if closest_timestamp and min_diff <= 5.0:
+                return cadence_dict[closest_timestamp]
+
+        except ValueError:
+            pass
+
+        return None
 
     def load_polar_runs(self) -> List[Dict[str, Any]]:
         """Load all Polar runs from JSON files in the data directory."""

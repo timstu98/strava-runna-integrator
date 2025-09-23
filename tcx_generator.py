@@ -82,6 +82,11 @@ class TCXGenerator:
             intensity = ET.SubElement(lap, "Intensity")
             intensity.text = "Active"
 
+            # Add cadence if available (must come after Intensity)
+            if activity_data.get("avg_cadence", 0) > 0:
+                cadence = ET.SubElement(lap, "Cadence")
+                cadence.text = str(int(activity_data["avg_cadence"]))
+
             # Add trigger method
             trigger_method = ET.SubElement(lap, "TriggerMethod")
             trigger_method.text = "Manual"
@@ -193,6 +198,12 @@ class TCXGenerator:
             heart_rate = ET.SubElement(track_point, "HeartRateBpm")
             value = ET.SubElement(heart_rate, "Value")
             value.text = str(heart_rate_value)
+
+        # Add cadence if available
+        cadence_value = point.get("cadence")
+        if cadence_value is not None and cadence_value > 0:
+            cadence = ET.SubElement(track_point, "Cadence")
+            cadence.text = str(int(cadence_value))
 
         return track_point
 
